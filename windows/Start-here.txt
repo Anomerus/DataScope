@@ -1,11 +1,15 @@
-DataScope 1.0.0 | Windows 11 x64
+DataScope 1.1.0 | Windows 11 x64
 
-Extract the entire portable ZIP before starting DataScope.exe. Keep app and runtime
-beside the launcher. No Python installation, administrator rights or account needed.
+Extract the entire portable ZIP before starting DataScope.exe. Keep all DLLs,
+app and runtime beside DataScope.exe. No Python installation, administrator rights or account needed.
 
-The launcher opens your default browser. Keep the launcher running while working.
-Click Open workspace to reopen the tab. Save your project before choosing Stop.
-Closing the browser tab alone leaves the local server running.
+DataScope opens in its own desktop window. Save your project before closing it.
+Closing the window also shuts down the local server. Opening DataScope a second
+time brings the existing window forward.
+
+Windows 11 normally includes Microsoft Edge WebView2 Runtime. If missing, install
+the Evergreen Runtime from https://developer.microsoft.com/microsoft-edge/webview2/
+before opening DataScope.
 
 The first launch opens a synthetic dataset. Choose Project History > New project
 for an empty workspace. Each new project needs one manual save before autosave.
@@ -16,5 +20,5 @@ PDF or Excel reports with chart images need local Chrome or compatible Chromium.
 Use HTML reports for offline interactive charts without the image renderer.
 
 License and third-party notices are in LICENSE.txt, runtime\LICENSE.txt,
-and the *.dist-info directories under runtime\packages.
+WebView2-LICENSE.txt, WebView2-NOTICE.txt and the *.dist-info directories under runtime\packages.
 Documentation and support: https://github.com/Anomerus/DataScope

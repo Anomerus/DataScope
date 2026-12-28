@@ -5,13 +5,17 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using System.Threading.Tasks;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("DataScope")]
 [assembly: AssemblyProduct("DataScope")]
 [assembly: AssemblyCompany("DataScope contributors")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 internal static class Launcher
 {
@@ -42,9 +46,16 @@ internal static class Launcher
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         url = "http://127.0.0.1:" + port + "/";
+#if SOURCE_BUILD
+        string repo = Path.GetFullPath(Path.Combine(Root, @"..\.."));
+        var start = new ProcessStartInfo(Path.Combine(repo, @".venv\Scripts\python.exe"),
+                                        @"-B -X utf8 windows\serve.py " + port) {
+            WorkingDirectory = repo,
+#else
         var start = new ProcessStartInfo(Path.Combine(Root, @"runtime\python.exe"),
                                         "-B -X utf8 serve.py " + port) {
             WorkingDirectory = Path.Combine(Root,"app"),
+#endif
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true,
             RedirectStandardError = true
@@ -69,90 +80,198 @@ internal static class Launcher
         } catch (WebException) { return false; }
     }
 
-    private static int Run(EventWaitHandle reopen, bool headless)
+    private static void RunDesktop(EventWaitHandle reopen)
     {
-        StartServer();
-        var clock = Stopwatch.StartNew();
-        if (headless) {
-            while (!Ready()) {
-                if (server.HasExited || clock.Elapsed.TotalSeconds > 90) return 1;
-                Thread.Sleep(200);
-            }
-            Console.WriteLine(url);
-            Console.Out.Flush();
-            Console.ReadLine();
-            return 0;
-        }
         Application.EnableVisualStyles();
-        var form = new Form {
-            Text = "DataScope", Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
-            ClientSize = new Size(452, 226), FormBorderStyle = FormBorderStyle.FixedSingle,
-            MaximizeBox = false, StartPosition = FormStartPosition.CenterScreen,
-            BackColor = Color.FromArgb(24,28,35), ForeColor = Color.White,
-            Font = new Font("Segoe UI", 10)
+        using (var form = new Workspace(reopen))
+            Application.Run(form);
+    }
+
+    private sealed class Workspace : Form
+    {
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            const int UseImmersiveDarkMode = 20;
+            int enabled = 1;
+            DwmSetWindowAttribute(Handle, UseImmersiveDarkMode, ref enabled, sizeof(int));
+        }
+
+        private readonly EventWaitHandle reopen;
+        private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 300 };
+        private readonly WebView2 view = new WebView2 {
+            Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(16, 18, 22)
         };
-        var mark = new PictureBox { Image = form.Icon.ToBitmap(), Left = 25, Top = 26,
-                                    Width = 36, Height = 36, SizeMode = PictureBoxSizeMode.Zoom };
-        var title = new Label { Text = "DataScope", Left = 71, Top = 23, Width = 330,
-                                Height = 38, Font = new Font("Segoe UI",18,FontStyle.Bold) };
-        var status = new Label { Left = 26, Top = 82, Width = 400, Height = 28,
-                                 Text = "Starting your local workspace..." };
-        var hint = new Label { Left = 26, Top = 110, Width = 410, Height = 35,
-                               ForeColor = Color.FromArgb(180,191,208),
-                               Text = "Keep this window open while working in your browser." };
-        var open = new Button { Left = 26, Top = 161, Width = 260, Height = 41,
-                                Text = "Open workspace", Enabled = false,
-                                FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(70,98,209) };
-        open.FlatAppearance.BorderSize = 0;
-        var stop = new Button { Left = 300, Top = 161, Width = 124, Height = 41,
-                                Text = "Stop", FlatStyle = FlatStyle.Flat };
-        stop.FlatAppearance.BorderColor = Color.FromArgb(75,85,103);
-        open.Click += (sender,e) => {
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-            catch (Exception ex) { Log(ex.Message); hint.Text = "Open the local address above in your browser."; }
+        private readonly Label status = new Label {
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+            Text = "Opening your local workspace...",
+            Font = new Font("Segoe UI", 12), ForeColor = Color.FromArgb(178, 191, 212)
         };
-        stop.Click += (sender,e) => form.Close();
-        form.FormClosing += (sender,e) => {
-            if (open.Enabled && e.CloseReason == CloseReason.UserClosing)
-                e.Cancel = MessageBox.Show(form,"Save your project before stopping. Stop DataScope now?",
-                    "DataScope",MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button2) != DialogResult.Yes;
-        };
-        form.Controls.AddRange(new Control[]{mark,title,status,hint,open,stop});
-        var timer = new System.Windows.Forms.Timer { Interval = 300 };
-        timer.Tick += (sender,e) => {
-            if (server.HasExited || (!open.Enabled && clock.Elapsed.TotalSeconds > 90)) {
-                timer.Stop();
-                open.Enabled = false;
-                MessageBox.Show(form,"DataScope could not stay running. See " + LogPath, "DataScope");
-                form.Close();
-            } else if (!open.Enabled && Ready()) {
-                status.Text = "Running locally    " + url;
-                status.ForeColor = Color.FromArgb(75,218,175);
-                open.Enabled = true;
-                open.PerformClick();
-            } else if (reopen.WaitOne(0)) {
-                form.WindowState = FormWindowState.Normal;
-                form.Activate();
-                if (open.Enabled) open.PerformClick();
+        private bool loaded, closing, confirmed;
+        private bool maximized;
+
+        public Workspace(EventWaitHandle reopenEvent)
+        {
+            reopen = reopenEvent;
+            Text = "DataScope";
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(16, 18, 22);
+            MinimumSize = new Size(840, 560);
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Size = new Size(Math.Min(area.Width - 40, 1500), Math.Min(area.Height - 40, 980));
+            if (area.Width <= 1440 || area.Height <= 900) WindowState = FormWindowState.Maximized;
+            Controls.Add(view);
+            Controls.Add(status);
+            status.Paint += (sender,e) => {
+                int size = (int)(58 * e.Graphics.DpiX / 96);
+                var bounds = new Rectangle((status.Width-size)/2, status.Height/2-size*2, size, size);
+                e.Graphics.DrawIcon(Icon, bounds);
+            };
+            status.BringToFront();
+            timer.Tick += CheckServer;
+            Shown += Start;
+            FormClosing += ConfirmClose;
+            FormClosed += (s,e) => timer.Dispose();
+            Resize += (s,e) => {
+                if (WindowState != FormWindowState.Minimized)
+                    maximized = WindowState == FormWindowState.Maximized;
+            };
+        }
+
+        private void Fail(string message)
+        {
+            if (IsDisposed || confirmed) return;
+            confirmed = true;
+            timer.Stop();
+            MessageBox.Show(this, message, "DataScope", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Close();
+        }
+
+        private async void Start(object sender, EventArgs args)
+        {
+            try {
+                StartServer();
+                timer.Start();
+                string profile = Path.Combine(Path.GetDirectoryName(LogPath), "WebView2");
+                var environment = await CoreWebView2Environment.CreateAsync(null, profile);
+                if (IsDisposed) return;
+                await view.EnsureCoreWebView2Async(environment);
+                if (IsDisposed) return;
+                var core = view.CoreWebView2;
+                core.Settings.IsStatusBarEnabled = false;
+                core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+                core.Settings.AreDefaultContextMenusEnabled = false;
+                core.Settings.IsGeneralAutofillEnabled = false;
+                core.Settings.IsPasswordAutosaveEnabled = false;
+                core.Settings.IsSwipeNavigationEnabled = false;
+                core.Settings.IsWebMessageEnabled = false;
+                core.Settings.AreHostObjectsAllowed = false;
+                core.NewWindowRequested += (s,e) => e.Handled = true;
+                core.PermissionRequested += (s,e) => e.State = CoreWebView2PermissionState.Deny;
+                core.NavigationStarting += (s,e) => {
+                    if (!e.Uri.StartsWith(url, StringComparison.Ordinal)) e.Cancel = true;
+                };
+                core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+                core.WebResourceRequested += (s,e) => {
+                    string uri = e.Request.Uri;
+                    if ((uri.StartsWith("http:", StringComparison.OrdinalIgnoreCase) ||
+                         uri.StartsWith("https:", StringComparison.OrdinalIgnoreCase)) &&
+                        !uri.StartsWith(url, StringComparison.Ordinal))
+                        e.Response = environment.CreateWebResourceResponse(null, 403, "Local content only", "");
+                };
+                core.ProcessFailed += (s,e) => {
+                    if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited ||
+                        e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+                        BeginInvoke(new Action(() => Fail("The desktop view stopped. Reopen DataScope to continue.")));
+                };
+                core.NavigationCompleted += async (s,e) => {
+                    if (e.IsSuccess && !loaded) {
+                        // Keep the splash visible while Streamlit loads the initial project.
+                        for (int attempt=0; attempt<100 && !IsDisposed && !confirmed; attempt++) {
+                            try {
+                                if (await core.ExecuteScriptAsync("!!document.querySelector('.crumb, [data-testid=stException], [data-testid=stAlert]')") == "true")
+                                    break;
+                            } catch (Exception ex) { Log(ex.Message); break; }
+                            await Task.Delay(100);
+                        }
+                        if (IsDisposed || confirmed) return;
+                        loaded = true;
+                        status.Hide();
+                        view.Focus();
+                    } else if (!e.IsSuccess && !loaded && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) {
+                        BeginInvoke(new Action(() => Fail("Unable to display the workspace. See " + LogPath)));
+                    }
+                };
+                var clock = Stopwatch.StartNew();
+                while (!IsDisposed && !confirmed) {
+                    if (await Task.Run(new Func<bool>(Ready))) {
+                        if (!IsDisposed && !confirmed) core.Navigate(url);
+                        return;
+                    }
+                    if (clock.Elapsed.TotalSeconds > 90)
+                        throw new TimeoutException("Timed out waiting for the local server.");
+                    await Task.Delay(250);
+                }
+            } catch (WebView2RuntimeNotFoundException) {
+                Fail("DataScope needs Microsoft Edge WebView2 Runtime. Install or repair the Evergreen Runtime from Microsoft, then reopen DataScope.\r\n\r\nhttps://developer.microsoft.com/microsoft-edge/webview2/");
+            } catch (Exception ex) {
+                Log(ex.ToString());
+                Fail("Could not start the desktop workspace.\r\n" + ex.Message + "\r\nSee " + LogPath);
             }
-        };
-        timer.Start();
-        Application.Run(form);
-        timer.Dispose();
-        return 0;
+        }
+
+        private void CheckServer(object sender, EventArgs e)
+        {
+            if (server.HasExited) {
+                Fail("The local server stopped. See " + LogPath);
+                return;
+            }
+            if (!reopen.WaitOne(0)) return;
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = maximized ? FormWindowState.Maximized : FormWindowState.Normal;
+            Activate();
+            view.Focus();
+        }
+
+        private async void ConfirmClose(object sender, FormClosingEventArgs e)
+        {
+            if (confirmed || !loaded || e.CloseReason != CloseReason.UserClosing) return;
+            e.Cancel = true;
+            if (closing) return;
+            closing = true;
+            bool clean = false;
+            try {
+                var check = view.CoreWebView2.ExecuteScriptAsync(
+                    "!!document.querySelector('.crumb[data-project-state=\"clean\"]')");
+                if (await Task.WhenAny(check,Task.Delay(1500)) == check)
+                    clean = await check == "true";
+            } catch (Exception ex) { Log(ex.Message); }
+            if (IsDisposed) return;
+            if (!clean && MessageBox.Show(this,
+                "This workspace may have unsaved changes. Close without saving?",
+                "DataScope", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes) {
+                closing = false;
+                return;
+            }
+            confirmed = true;
+            BeginInvoke(new Action(Close));
+        }
     }
 
     [STAThread]
-    private static int Main(string[] args)
+    private static int Main()
     {
-        bool headless = Array.IndexOf(args,"--headless") >= 0;
         try {
             bool first;
             using (var instance = new Mutex(true, @"Local\DataScopeStudio", out first))
             using (var reopen = new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\DataScopeOpen")) {
-                if (!first) { if (!headless) reopen.Set(); return headless ? 2 : 0; }
-                try { return Run(reopen,headless); }
+                if (!first) { reopen.Set(); return 0; }
+                try { RunDesktop(reopen); }
                 finally {
                     if (server != null && !server.HasExited) {
                         server.StandardInput.Close();
@@ -160,9 +279,10 @@ internal static class Launcher
                     }
                 }
             }
+            return 0;
         } catch (Exception ex) {
             Log(ex.Message);
-            if (!headless) MessageBox.Show("Could not start DataScope. Extract the full package or reinstall.\n" + ex.Message,"DataScope");
+            MessageBox.Show("Could not start DataScope. Extract the full package or reinstall.\n" + ex.Message,"DataScope");
             return 1;
         }
     }

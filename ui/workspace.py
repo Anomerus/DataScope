@@ -58,7 +58,7 @@ def run():
             error(e)
     a, b, savecol, c = st.columns([4, 2, 1.3, 1.2], vertical_alignment="center")
     a.html(
-        f'<div class="crumb"><span>Projects</span> &nbsp; / &nbsp; {escape(p.name)}</div>'
+        f'<div class="crumb" data-project-state="{"unsaved" if p.dirty else "clean"}"><span>Projects</span> &nbsp; / &nbsp; {escape(p.name)}</div>'
     )
     b.caption(
         "●  Unsaved changes"

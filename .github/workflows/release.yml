@@ -28,7 +28,22 @@ jobs:
       - run: python -m pytest -q
       - name: Build installer and portable ZIP
         run: python windows/build.py
-      - name: Test both distributions without Python on PATH
+      - name: Ensure the Windows runner has the WebView2 Runtime
+        shell: pwsh
+        run: |
+          $key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $version = Get-ItemPropertyValue -Path "HKLM:\SOFTWARE\WOW6432Node\$key","HKCU:\Software\$key" -Name pv -ErrorAction SilentlyContinue
+          if (-not ($version | Where-Object { $_ -and $_ -ne '0.0.0.0' })) {
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+            $sig = Get-AuthenticodeSignature -FilePath $setup
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {
+              throw 'Invalid WebView2 bootstrapper signature.'
+            }
+            $result = Start-Process -FilePath $setup -ArgumentList '/silent','/install' -WindowStyle Hidden -Wait -PassThru
+            if ($result.ExitCode -ne 0) { throw "WebView2 setup failed with exit code $($result.ExitCode)." }
+          }
+      - name: Test the desktop window in both distributions without Python on PATH
         run: python windows/verify.py
       - uses: actions/upload-artifact@v4
         with:

@@ -15,6 +15,41 @@ from playwright.sync_api import sync_playwright
 from build import DIST, PREFIX, sha
 
 
+def wait_for_view(home, proc):
+    # WebView2 selects a free port inside this test's disposable application profile.
+    deadline = time.monotonic() + 80
+    port_file = home / "WebView2" / "EBWebView" / "DevToolsActivePort"
+    while time.monotonic() < deadline and proc.poll() is None:
+        if port_file.exists():
+            lines = port_file.read_text().splitlines()
+            if lines and lines[0].isdigit():
+                return int(lines[0])
+        time.sleep(0.2)
+    raise RuntimeError(
+        f"No desktop view started. Profile entries: {list(home.glob('WebView2/*'))}"
+    )
+
+
+def close_window(proc):
+    if proc.poll() is None:
+        subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                f"(Get-Process -Id {proc.pid}).CloseMainWindow() | Out-Null",
+            ],
+            timeout=10,
+        )
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            proc.wait(timeout=10)
+            raise
+
+
 def verify_app(root, home):
     executable = root / "DataScope.exe"
     env = dict(
@@ -25,38 +60,19 @@ def verify_app(root, home):
     for key in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
         env.pop(key, None)
     print("Launching", executable, flush=True)
-    with subprocess.Popen(
-        [executable, "--headless"],
-        cwd=home,
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    ) as proc:
+    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=0"
+    with subprocess.Popen([executable], cwd=home, env=env) as proc:
         try:
-            url = proc.stdout.readline().strip()
-            address = urlparse(url)
-            assert address.hostname == "127.0.0.1" and address.port, url
-            assert (
-                subprocess.run(
-                    [executable, "--headless"],
-                    cwd=home,
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    timeout=10,
-                ).returncode
-                == 2
-            )
+            port = wait_for_view(home, proc)
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(channel="chrome", headless=True)
-                page = browser.new_page(viewport={"width": 1480, "height": 995})
-                page.route(
-                    "**/*",
-                    lambda route: (
-                        route.continue_()
-                        if route.request.url.startswith(url)
-                        else route.abort()
-                    ),
+                browser = pw.chromium.connect_over_cdp(
+                    f"http://127.0.0.1:{port}", artifacts_dir=home / "downloads"
+                )
+                context = browser.contexts[0]
+                page = (
+                    context.pages[0]
+                    if context.pages
+                    else context.wait_for_event("page")
                 )
                 page.set_default_timeout(60000)
                 page.on("pageerror", lambda e: print(e))
@@ -64,20 +80,32 @@ def verify_app(root, home):
                     "response",
                     lambda r: print(r.status, r.url) if r.status >= 400 else None,
                 )
-                page.goto(url)
+                page.wait_for_url("http://127.0.0.1:*/**")
+                address = urlparse(page.url)
+                assert address.hostname == "127.0.0.1" and address.port
+                print("Connected to DataScope's desktop window.", flush=True)
 
                 def label(text):
                     return page.get_by_text(text, exact=True).first
 
                 label("Dataset preview").wait_for()
+                page.locator('.crumb[data-project-state="clean"]').wait_for()
+                assert (
+                    subprocess.run(
+                        [executable], cwd=home, env=env, timeout=10
+                    ).returncode
+                    == 0
+                )
+                assert len(context.pages) == 1 and proc.poll() is None
                 label("Visualizations").click()
                 label("Save chart").wait_for()
                 label("Import data").click()
                 page.locator("input[type=file]").first.set_input_files(
-                    root / "app/sample_data/contacts.json"
+                    Path(__file__).resolve().parents[1] / "sample_data/contacts.json"
                 )
                 label("Import dataset").click()
                 label("Imported contacts.json · 3 rows").wait_for()
+                page.locator('.crumb[data-project-state="unsaved"]').wait_for()
                 label("Save").click()
                 label("Save as new project").click()
                 page.get_by_text("Saved locally", exact=False).first.wait_for()
@@ -89,7 +117,8 @@ def verify_app(root, home):
                 page.reload()
                 label("Imported contacts.json · 3 rows").wait_for()
                 assert not page.locator('[data-testid="stException"]').count()
-                browser.close()
+                page.locator('.crumb[data-project-state="clean"]').wait_for()
+                print("Verified the desktop workspace and saved project.", flush=True)
         except Exception:
             log = home / "launcher.log"
             if (home / "diagnostics.log").exists():
@@ -98,19 +127,32 @@ def verify_app(root, home):
                 print(log.read_text(encoding="utf-8", errors="replace")[-4000:])
             raise
         finally:
-            proc.stdin.close()
-            proc.wait(timeout=20)
+            close_window(proc)
         assert proc.returncode == 0
         with socket.socket() as sock:
             sock.settimeout(2)
             assert sock.connect_ex(("127.0.0.1", address.port)) != 0
         assert (home / "library.sqlite3").is_file()
+    for _ in range(50):
+        if not (home / "WebView2/EBWebView/lockfile").exists():
+            break
+        time.sleep(0.1)
     print(
         "Verified launch, charts, import, save, PDF, reload and shutdown.", flush=True
     )
 
 
 def check_installer(temp):
+    import winreg
+
+    existing = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{80E6FB33-A80D-4CED-8817-20E74E8AB682}_is1"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, existing):
+            raise RuntimeError(
+                "Run installer verification on a machine without an existing DataScope installation."
+            )
+    except FileNotFoundError:
+        pass
     folder = temp / "Installed DataScope"
     flags = ["/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/SP-"]
     setup = DIST / (PREFIX + "-Setup.exe")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- DataScope now opens in a resizable Windows desktop window with an embedded WebView2 workspace.
+- Starting the app again restores the existing window. Closing the window stops the local service and prompts if changes may be unsaved.
+- The installer keeps the same application ID, project library and settings as 1.0.0. The portable and source builds use the same window.
+- Release tests exercise the actual desktop executable, including imports, PDF download, project reload and shutdown.
+
 ## 1.0.0
 
 ### Added

@@ -1,14 +1,16 @@
 # DataScope
 
-A local analytics workspace for Windows 11. Open a file, check its quality, preview edits, compare fields and turn the results into interactive charts or a report. A browser displays the interface. Python, the project library and all calculations run on your computer.
+A local analytics workspace for Windows 11. Open a file, check its quality, preview edits, compare fields and turn the results into interactive charts or a report. DataScope opens in a dedicated, resizable Windows window. Python, the project library and all calculations run on your computer.
 
 ## Download for Windows 11 x64
 
-**[Download the installer](https://github.com/Anomerus/DataScope/releases/download/v1.0.0/DataScope-1.0.0-Windows-x64-Setup.exe)** · [Portable ZIP](https://github.com/Anomerus/DataScope/releases/download/v1.0.0/DataScope-1.0.0-Windows-x64-Portable.zip) · [Release notes and checksums](https://github.com/Anomerus/DataScope/releases/tag/v1.0.0)
+**[Download the installer](https://github.com/Anomerus/DataScope/releases/download/v1.1.0/DataScope-1.1.0-Windows-x64-Setup.exe)** · [Portable ZIP](https://github.com/Anomerus/DataScope/releases/download/v1.1.0/DataScope-1.1.0-Windows-x64-Portable.zip) · [Release notes and checksums](https://github.com/Anomerus/DataScope/releases/tag/v1.1.0)
 
 The installer includes Python and all Python packages. You can install offline without administrator rights. Start **DataScope** from the Start menu. For the portable edition, extract the entire ZIP and run **DataScope.exe** in the extracted folder.
 
-The launcher opens your default browser on a free local port. Keep the launcher window running while you work. Choose **Open workspace** to reopen the interface, and save your project before choosing **Stop**. If the launcher reports a startup error, check `%LOCALAPPDATA%\DataScope\launcher.log`.
+DataScope displays the workspace in its own window. Launch it again to bring that window forward. Closing the window stops the private local server. If you have unsaved changes, choose **No** in the close prompt to return to the workspace and save.
+
+**Upgrading from 1.0.0?** Save your work, choose **Stop** in the old launcher and run the new installer. Your local projects and preferences stay in the same folder. Windows 11 normally includes the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). If the runtime is missing, install the Evergreen Runtime and reopen DataScope. For startup diagnostics check `%LOCALAPPDATA%\DataScope\launcher.log`.
 
 The installer and launcher are unsigned. Windows may show an unknown publisher warning. Compare your download with the release's `SHA256SUMS.txt` using PowerShell's `Get-FileHash`. To uninstall, use **Settings → Apps → Installed apps**. Your project library stays in place. The portable edition uses the same library.
 
@@ -24,7 +26,7 @@ Both screenshots use the bundled synthetic retail dataset.
 
 ## Run from source on Windows 11
 
-Use 64-bit Python 3.12 and a modern browser. Open PowerShell in this repository. A first installation needs access to a package index or an offline wheel directory.
+Use 64-bit Python 3.12 and the WebView2 Runtime. Open PowerShell in this repository. A first installation needs access to a package index or an offline wheel directory.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -33,7 +35,9 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip check
 ```
 
-Double-click **Start DataScope.bat**. Keep the console open while working. Alternatively, run the following command and open [127.0.0.1:8501](http://127.0.0.1:8501) or the port printed in the console.
+Double-click **Start DataScope.bat**. It builds the desktop shell using the Windows .NET Framework compiler and downloads a hash-checked WebView2 SDK from NuGet on first use. The installer above already includes the compiled shell.
+
+For browser-based development only, run the following command and open [127.0.0.1:8501](http://127.0.0.1:8501) or the port printed in the console.
 
 ```powershell
 .\.venv\Scripts\python.exe -m streamlit run app.py
@@ -53,7 +57,7 @@ PDF and Excel reports containing charts require a locally installed Chrome or co
 6. **Visualize.** Choose axes, aggregation, sorting, filters, grouping and colors. Chart types include vertical, horizontal and stacked bars, lines, areas, time series, pies, donuts, scatter, bubbles, histograms, boxes, violins, heatmaps and correlation matrices. Hover over the chart for PNG export or download an interactive HTML file.
 7. **Build a dashboard.** Save a chart first. Create a dashboard, add widgets, reorder them under **Edit widget** and set the column count under **Manage dashboard**. Shared filters apply to every widget. A dashboard stores a copy of each chart configuration and recomputes values from the current table. Removing a library chart keeps dashboard copies intact.
 8. **Save.** The first save creates a named entry in the local library. Autosave applies subsequent changes to saved projects by default. Change this in **Settings**. Use **Save as** to switch to a new copy. **Duplicate project** copies the last saved state and leaves your current workspace open. A star pins a project near the top of the library.
-9. **Export.** Select report sections, chart and widget selections in **Reports**. Review the preview and generate the file. PDF and HTML present the selected sections. Excel optionally includes a working data sheet. JSON contains report content and saved analysis settings. CSV contains the working dataset. Report filenames include a timestamp. Browser download settings determine the destination.
+9. **Export.** Select report sections, chart and widget selections in **Reports**. Review the preview and generate the file. PDF and HTML present the selected sections. Excel optionally includes a working data sheet. JSON contains report content and saved analysis settings. CSV contains the working dataset. Report filenames include a timestamp. WebView2 handles downloads inside the desktop app.
 
 ### Shortcuts
 
@@ -63,7 +67,7 @@ PDF and Excel reports containing charts require a locally installed Chrome or co
 | Save project | Ctrl+Alt+S |
 | Undo / redo in Data Cleaning | Ctrl+Alt+Z / Ctrl+Alt+Y |
 
-A browser or keyboard layout may reserve a key combination. Each action also has a visible button.
+Your keyboard layout may reserve a key combination. Each action also has a visible button.
 
 ### Example files
 
@@ -100,6 +104,7 @@ Correlations need three paired values and variation in both fields. Correlation 
 | `visualization/` | Plotly chart specifications and dashboard computation |
 | `database/` | SQLite schema, transactions, favorites and preferences |
 | `export/` | Shared report content, ReportLab PDF, OpenPyXL, Plotly HTML, JSON and CSV |
+| `windows/` | WinForms and WebView2 desktop host, Windows packaging and desktop integration tests |
 | `tests/` | Unit, integration, Streamlit and browser checks |
 
 See the [phase record](docs/PHASES.md) for implementation and verification details.
