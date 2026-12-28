@@ -1,0 +1,43 @@
+[data-testid=stHeader] {background:transparent;height:0}
+[data-testid=stToolbar],#MainMenu,footer {display:none}
+[data-testid=stMainBlockContainer]{padding:1.55rem 3.2vw 5rem;max-width:1700px}
+[data-testid=stSidebar]{border-right:1px solid #ffffff10;min-width:244px;max-width:280px}
+[data-testid=stSidebarUserContent]{padding:.75rem 0}
+[data-testid=stSidebarHeader]{height:1rem}
+.brand{font-size:23px;font-weight:720;letter-spacing:-.9px;display:flex;align-items:center;gap:10px;padding:0 10px 12px}
+.brand svg{width:34px}
+.group{font-size:11px;font-weight:700;letter-spacing:1.55px;color:#929baa;margin:14px 10px 4px}
+[class*=st-key-nav] button{justify-content:flex-start!important;padding:10px 14px!important;border:none!important;background:transparent;color:#aab2c2;gap:13px;width:100%}
+[class*=st-key-nav] button:hover{background:#ffffff08;color:#f1f3f7}
+[class*=st-key-navactive] button{background:#6c8cff20;color:#91acff}
+[class*=st-key-nav] button p{font-size:14px;font-weight:530}
+[class*=st-key-nav] [data-testid=stIconMaterial]{font-size:21px}
+h1{font-size:1.85rem!important;letter-spacing:-.045em;padding:0!important}
+h2{font-size:1.17rem!important;letter-spacing:-.025em}
+h3{font-size:1rem!important;letter-spacing:-.016em;padding:0!important}
+[data-testid=stVerticalBlockBorderWrapper]>div,[data-testid=stVerticalBlock][data-border=true]{border-radius:14px}
+[data-testid=stVerticalBlock][data-border=true]{background:#181c23}
+[data-testid=stCaptionContainer],.muted{color:#a5afc0;font-size:13px}
+[data-testid=stButton] button{transition:background .16s ease}
+[data-testid=stBaseButton-primary]{color:white;font-weight:600;background:#5476ef;border-color:#688aff}
+[data-testid=stBaseButton-primary]:hover{background:#6989fc}
+hr{margin:.35rem 0!important;border-color:#ffffff14!important}
+.local{display:flex;align-items:center;gap:9px;color:#a5afc0;font-size:13px;padding:15px 10px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#36c9a0;box-shadow:0 0 0 4px #36c9a014}
+@media(max-width:768px){[data-testid=stMainBlockContainer]{padding:3rem 1rem}[data-testid=stSidebar]{min-width:0}}
+.tile{background:linear-gradient(115deg,#202630,#1b2029);border:1px solid #303642;border-radius:14px;padding:17px 19px}
+.tiletop,.legend,.health{display:flex;align-items:center;gap:10px;font-size:14px;color:#bbc4d2}
+.tiletop{justify-content:space-between}
+.tile i{display:grid;place-items:center;font-family:"Material Symbols Rounded","Material Symbols Outlined";font-size:19px;font-style:normal;width:32px;height:32px;border-radius:9px;overflow:hidden}
+.tile b{display:block;font-size:30px;font-weight:650;letter-spacing:-.04em;margin:2px 0}
+.legend{padding:5px 8px}.legend span{width:9px;height:9px;border-radius:3px}.legend b{margin-left:auto;color:#f1f3f7}
+.health strong{color:#36c9a0}.health div{flex:1;background:#303642;border-radius:6px}.health span{display:block;height:7px;background:#36c9a0;border-radius:6px}
+.crumb{font-size:14px;font-weight:550;overflow-wrap:anywhere}.crumb span{color:#929baa;font-weight:400}
+[class*=st-key-nav] button>div,[class*=st-key-nav] button [data-has-shortcut]{width:100%;justify-content:flex-start!important;gap:12px}
+[class*=st-key-panel]{background:#181c23;border-radius:14px!important;padding:19px!important;border-color:#2b323e!important}
+button kbd{display:none!important}
+[data-testid=stSidebarUserContent]>div{padding-inline:19px}
+[data-testid=stCaptionContainer] p{color:#a1adbe}
+[data-testid=stSidebar] [data-testid=stVerticalBlock]{gap:6px}
+[data-testid=stSidebar] [data-testid=stVerticalBlock]:first-child{gap:9px}
+[data-testid=stHeading] h3{font-size:17px!important}

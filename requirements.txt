@@ -1,0 +1,13 @@
+streamlit>=1.69,<2
+pandas>=2.3,<3
+numpy>=2,<3
+scipy>=1.15,<2
+plotly>=6.3,<7
+openpyxl>=3.1.5,<4
+xlrd>=2.0.2,<3
+pyarrow>=24,<25
+reportlab>=4.4,<5
+pydantic>=2.11,<3
+kaleido>=1.1,<2
+defusedxml>=0.7,<1
+pytest>=8.4,<10

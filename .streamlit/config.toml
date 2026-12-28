@@ -1,0 +1,25 @@
+[server]
+address = "127.0.0.1"
+headless = true
+maxUploadSize = 64
+fileWatcherType = "none"
+enableXsrfProtection = true
+enableCORS = true
+
+[browser]
+gatherUsageStats = false
+serverAddress = "127.0.0.1"
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = "none"
+
+[theme]
+base = "dark"
+backgroundColor = "#101216"
+secondaryBackgroundColor = "#181C23"
+primaryColor = "#6C8CFF"
+textColor = "#F1F3F7"
+borderColor = "#303642"
+baseRadius = "0.6rem"
+showWidgetBorder = true
