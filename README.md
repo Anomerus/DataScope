@@ -2,6 +2,18 @@
 
 A local analytics workspace for Windows 11. Open a file, check its quality, preview edits, compare fields and turn the results into interactive charts or a report. A browser displays the interface. Python, the project library and all calculations run on your computer.
 
+## Download for Windows 11 x64
+
+**[Download the installer](https://github.com/Anomerus/DataScope/releases/download/v1.0.0/DataScope-1.0.0-Windows-x64-Setup.exe)** · [Portable ZIP](https://github.com/Anomerus/DataScope/releases/download/v1.0.0/DataScope-1.0.0-Windows-x64-Portable.zip) · [Release notes and checksums](https://github.com/Anomerus/DataScope/releases/tag/v1.0.0)
+
+The installer includes Python and all Python packages. You can install offline without administrator rights. Start **DataScope** from the Start menu. For the portable edition, extract the entire ZIP and run **DataScope.exe** in the extracted folder.
+
+The launcher opens your default browser on a free local port. Keep the launcher window running while you work. Choose **Open workspace** to reopen the interface, and save your project before choosing **Stop**. If the launcher reports a startup error, check `%LOCALAPPDATA%\DataScope\launcher.log`.
+
+The installer and launcher are unsigned. Windows may show an unknown publisher warning. Compare your download with the release's `SHA256SUMS.txt` using PowerShell's `Get-FileHash`. To uninstall, use **Settings → Apps → Installed apps**. Your project library stays in place. The portable edition uses the same library.
+
+For PDF and Excel reports containing chart images, install Chrome or a compatible Chromium browser. Interactive HTML reports work offline without this extra renderer.
+
 ## Screenshots
 
 ![Dataset overview showing row counts, data types, missing values and sample orders](docs/overview.png)
@@ -10,7 +22,7 @@ A local analytics workspace for Windows 11. Open a file, check its quality, prev
 
 Both screenshots use the bundled synthetic retail dataset.
 
-## Install on Windows 11
+## Run from source on Windows 11
 
 Use 64-bit Python 3.12 and a modern browser. Open PowerShell in this repository. A first installation needs access to a package index or an offline wheel directory.
 
@@ -122,6 +134,10 @@ Run these commands from the repository root after installing the requirements. P
 ```
 
 The optional browser check uses installed Google Chrome and port 18647. It blocks external page requests, exercises a project workflow in a temporary directory, and refreshes the screenshots with sample data. The Windows CI workflow runs the Python tests and lint checks.
+
+## Windows packaging
+
+The [packaging guide](windows/README.md) covers rebuilding and verifying the installer and portable ZIP. The [release workflow](.github/workflows/release.yml) tests the downloadable files before publishing them.
 
 ## Roadmap
 

@@ -1,0 +1,61 @@
+name: Windows release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: windows/runtime.txt
+      - name: Validate version
+        run: |
+          python -c "import os,sys;sys.path.insert(0,'windows');from build import VERSION;assert os.environ['GITHUB_REF_NAME']=='v'+VERSION"
+      - name: Install build and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt playwright
+      - run: python -m pytest -q
+      - name: Build installer and portable ZIP
+        run: python windows/build.py
+      - name: Test both distributions without Python on PATH
+        run: python windows/verify.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            dist/*-Setup.exe
+            dist/*-Portable.zip
+            dist/SHA256SUMS.txt
+            windows/Release.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Verify integrity and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "DataScope ${GITHUB_REF_NAME#v} for Windows 11" --notes-file windows/Release.md \
+            dist/*-Setup.exe dist/*-Portable.zip dist/SHA256SUMS.txt

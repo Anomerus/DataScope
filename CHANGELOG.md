@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
 ### Added
+
+- Windows 11 x64 per-user installer and portable ZIP with a private Python runtime, a desktop launcher, a free loopback port and checksums.
 
 - Windows launcher, dark Streamlit interface, searchable navigation, keyboard shortcuts and persisted preferences.
 - Local CSV, XLS, XLSX, JSON and Parquet imports with validation, sheet selection and previews.
