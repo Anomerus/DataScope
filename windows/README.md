@@ -21,4 +21,6 @@ Run the full verification on a clean Windows machine with no installed or runnin
 
 ## Publishing
 
+If a release fails in the test harness, fix the checks on main and run **Windows release** manually with the existing tag. The workflow compares the source with the tag and allows changes only to this build guide, the release workflow and the verifier. Changes to the shipped app need a new version.
+
 Review the release notes, version in `build.py`, assembly version and download links before creating a matching version tag. The Windows release workflow runs on a pushed tag in the form `v1.1.0`. It builds with read-only repository access. A separate publisher verifies the checksums and creates the GitHub release from the tested files. The hosted build can differ byte-for-byte from a local build. Compare downloads against the checksums attached to that specific release.

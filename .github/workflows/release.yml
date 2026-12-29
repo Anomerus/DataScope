@@ -2,6 +2,15 @@ name: Windows release
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to retry after fixing release checks
+        required: true
+        type: string
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+concurrency: windows-release-${{ inputs.tag || github.ref_name }}
 permissions:
   contents: read
 
@@ -13,6 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -20,7 +30,11 @@ jobs:
           cache-dependency-path: windows/runtime.txt
       - name: Validate version
         run: |
-          python -c "import os,sys;sys.path.insert(0,'windows');from build import VERSION;assert os.environ['GITHUB_REF_NAME']=='v'+VERSION"
+          python -c "import os,sys;sys.path.insert(0,'windows');from build import VERSION;assert os.environ['RELEASE_TAG']=='v'+VERSION"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # A retry may update the checks, but must package the same source as the tag.
+          git diff --exit-code --quiet "refs/tags/$env:RELEASE_TAG" HEAD -- . ':!.github/workflows/release.yml' ':!windows/verify.py' ':!windows/README.md'
+          if ($LASTEXITCODE -ne 0) { throw 'Release sources must match the existing tag.' }
       - name: Install build and test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -71,6 +85,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum --check SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "DataScope ${GITHUB_REF_NAME#v} for Windows 11" --notes-file windows/Release.md \
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "DataScope ${RELEASE_TAG#v} for Windows 11" --notes-file windows/Release.md \
             dist/*-Setup.exe dist/*-Portable.zip dist/SHA256SUMS.txt

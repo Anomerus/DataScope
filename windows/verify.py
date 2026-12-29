@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
+from urllib.request import urlopen
 from zipfile import ZipFile
 
 from playwright.sync_api import sync_playwright
@@ -15,18 +16,20 @@ from playwright.sync_api import sync_playwright
 from build import DIST, PREFIX, sha
 
 
-def wait_for_view(home, proc):
-    # WebView2 selects a free port inside this test's disposable application profile.
+def wait_for_view(home, proc, endpoint):
+    # Some WebView2 runtimes do not write DevToolsActivePort in the profile.
     deadline = time.monotonic() + 80
-    port_file = home / "WebView2" / "EBWebView" / "DevToolsActivePort"
     while time.monotonic() < deadline and proc.poll() is None:
-        if port_file.exists():
-            lines = port_file.read_text().splitlines()
-            if lines and lines[0].isdigit():
-                return int(lines[0])
+        try:
+            with urlopen(endpoint + "/json/version", timeout=1) as response:
+                if b"webSocketDebuggerUrl" in response.read():
+                    return
+        except OSError:
+            pass
         time.sleep(0.2)
     raise RuntimeError(
-        f"No desktop view started. Profile entries: {list(home.glob('WebView2/*'))}"
+        f"Could not attach to WebView2. Exit code: {proc.poll()}. "
+        f"Profile entries: {list(home.glob('WebView2/EBWebView/*'))}"
     )
 
 
@@ -51,6 +54,7 @@ def close_window(proc):
 
 
 def verify_app(root, home):
+    home = home.resolve()
     executable = root / "DataScope.exe"
     env = dict(
         os.environ,
@@ -60,13 +64,19 @@ def verify_app(root, home):
     for key in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
         env.pop(key, None)
     print("Launching", executable, flush=True)
-    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=0"
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    endpoint = f"http://127.0.0.1:{port}"
+    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+        f"--remote-debugging-port={port} --disable-gpu"
+    )
     with subprocess.Popen([executable], cwd=home, env=env) as proc:
         try:
-            port = wait_for_view(home, proc)
+            wait_for_view(home, proc, endpoint)
             with sync_playwright() as pw:
                 browser = pw.chromium.connect_over_cdp(
-                    f"http://127.0.0.1:{port}", artifacts_dir=home / "downloads"
+                    endpoint, artifacts_dir=home / "downloads"
                 )
                 context = browser.contexts[0]
                 page = (
