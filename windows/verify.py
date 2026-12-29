@@ -1,6 +1,7 @@
 """Test the released executables on Windows with no Python on the app's PATH."""
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -14,6 +15,51 @@ from zipfile import ZipFile
 from playwright.sync_api import sync_playwright
 
 from build import DIST, PREFIX, sha
+
+
+def desktop_server(home, proc):
+    # Before creating any other client, require a real desktop session to have
+    # opened the project library. Starting the HTTP server alone cannot do this.
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline and proc.poll() is None:
+        if (home / "library.sqlite3").is_file():
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("The desktop session never initialized the library.")
+    script = f"""
+        $ErrorActionPreference = 'Stop'
+        $app = Get-Process -Id {proc.pid}
+        if (!$app.MainWindowHandle.ToInt64() -or $app.MainWindowTitle -ne 'DataScope') {{
+            throw 'The DataScope window was not found.'
+        }}
+        $children = Get-CimInstance Win32_Process -Filter 'ParentProcessId={proc.pid}'
+        if ('msedgewebview2.exe' -notin $children.Name) {{ throw 'Missing WebView2' }}
+        ($children | Where-Object Name -eq 'python.exe').CommandLine
+    """
+    command = subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        text=True,
+        timeout=30,
+    )
+    match = re.search(r"serve\.py (\d+)\s*$", command)
+    if not match:
+        raise RuntimeError("Cannot identify the desktop server port.")
+    print("Verified DataScope window, WebView2 and desktop session.", flush=True)
+    return f"http://127.0.0.1:{match[1]}/"
+
+
+def workspace_page(pw, home, proc, endpoint):
+    if endpoint is None:
+        url = desktop_server(home, proc)
+        browser = pw.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page()
+        page.goto(url)
+        return page
+    wait_for_view(home, proc, endpoint)
+    browser = pw.chromium.connect_over_cdp(endpoint, artifacts_dir=home / "downloads")
+    context = browser.contexts[0]
+    return context.pages[0] if context.pages else context.wait_for_event("page")
 
 
 def wait_for_view(home, proc, endpoint):
@@ -64,26 +110,19 @@ def verify_app(root, home):
     for key in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
         env.pop(key, None)
     print("Launching", executable, flush=True)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    endpoint = f"http://127.0.0.1:{port}"
-    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
-        f"--remote-debugging-port={port} --disable-gpu"
-    )
+    endpoint = None
+    if os.environ.get("DATASCOPE_TEST_CLIENT") != "chrome":
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        endpoint = f"http://127.0.0.1:{port}"
+        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+            f"--remote-debugging-port={port} --disable-gpu"
+        )
     with subprocess.Popen([executable], cwd=home, env=env) as proc:
         try:
-            wait_for_view(home, proc, endpoint)
             with sync_playwright() as pw:
-                browser = pw.chromium.connect_over_cdp(
-                    endpoint, artifacts_dir=home / "downloads"
-                )
-                context = browser.contexts[0]
-                page = (
-                    context.pages[0]
-                    if context.pages
-                    else context.wait_for_event("page")
-                )
+                page = workspace_page(pw, home, proc, endpoint)
                 page.set_default_timeout(60000)
                 page.on("pageerror", lambda e: print(e))
                 page.on(
@@ -93,7 +132,7 @@ def verify_app(root, home):
                 page.wait_for_url("http://127.0.0.1:*/**")
                 address = urlparse(page.url)
                 assert address.hostname == "127.0.0.1" and address.port
-                print("Connected to DataScope's desktop window.", flush=True)
+                print("Connected to the packaged workspace.", flush=True)
 
                 def label(text):
                     return page.get_by_text(text, exact=True).first
@@ -106,7 +145,7 @@ def verify_app(root, home):
                     ).returncode
                     == 0
                 )
-                assert len(context.pages) == 1 and proc.poll() is None
+                assert len(page.context.pages) == 1 and proc.poll() is None
                 label("Visualizations").click()
                 label("Save chart").wait_for()
                 label("Import data").click()

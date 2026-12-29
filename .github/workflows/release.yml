@@ -58,6 +58,8 @@ jobs:
             if ($result.ExitCode -ne 0) { throw "WebView2 setup failed with exit code $($result.ExitCode)." }
           }
       - name: Test the desktop window in both distributions without Python on PATH
+        env:
+          DATASCOPE_TEST_CLIENT: chrome
         run: python windows/verify.py
       - uses: actions/upload-artifact@v4
         with:

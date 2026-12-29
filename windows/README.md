@@ -19,6 +19,8 @@ The outputs in `dist` are an unsigned per-user setup executable, a portable ZIP 
 
 Run the full verification on a clean Windows machine with no installed or running packaged copy. It extracts the ZIP, installs and uninstalls the setup in a temporary directory, and launches both copies with a temporary library and a restricted PATH. The verifier starts DataScope.exe normally and attaches Playwright to the [embedded WebView2 control](https://playwright.dev/python/docs/webview2). The test process requests an ephemeral debugging port for its disposable WebView2 profile. Normal app launches do not enable this. The test confirms single-instance behavior, imports records, saves, downloads a PDF, reloads and closes the window. It verifies that the local port shuts down and that the project database survives uninstall. The release workflow checks for WebView2 on the temporary Windows runner and installs the Microsoft-signed runtime there if needed.
 
+On GitHub's hosted Windows runner the embedded view did not expose a debugging endpoint. The workflow sets `DATASCOPE_TEST_CLIENT=chrome` for verification only. It checks the DataScope window and WebView2 child process, and requires the embedded session to initialize the project library. Playwright then uses a separate headless Chrome session to exercise that executable's running server. The default local test drives WebView2 directly.
+
 ## Publishing
 
 If a release fails in the test harness, fix the checks on main and run **Windows release** manually with the existing tag. The workflow compares the source with the tag and allows changes only to this build guide, the release workflow and the verifier. Changes to the shipped app need a new version.
