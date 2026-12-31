@@ -6,8 +6,16 @@ from cleaning.transform import transform
 from ui.components import display, done, error
 
 
-def condition(df, key, fixed=None):
-    c = fixed or st.selectbox("Filter column", list(df), key=key + "col")
+def condition(df, key, fixed=None, initial=None):
+    initial = initial or {}
+    c = fixed or st.selectbox(
+        "Filter column",
+        list(df),
+        index=list(df).index(initial["column"]) if initial.get("column") in df else 0,
+        key=key + "col",
+    )
+    if initial.get("column") != c:
+        initial = {}
     s = df[c]
     key += str(df.columns.get_loc(c)) + "-"
     choices = ["Contains", "Equals", "In list", "Missing", "Present"]
@@ -16,13 +24,26 @@ def condition(df, key, fixed=None):
             choices.insert(0, "Range")
         if kind(s) == "Date":
             choices.insert(0, "Dates")
-    op = st.selectbox("Condition", choices, key=key + "op")
+    op = st.selectbox(
+        "Condition",
+        choices,
+        index=choices.index(initial["condition"])
+        if initial.get("condition") in choices
+        else 0,
+        key=key + "op",
+    )
+    if initial.get("condition") != op:
+        initial = {}
     spec = dict(column=c, condition=op)
     if op == "Range":
         a, b = st.columns(2)
         spec.update(
-            low=a.number_input("From", value=float(s.min()), key=key + "lo"),
-            high=b.number_input("Through", value=float(s.max()), key=key + "hi"),
+            low=a.number_input(
+                "From", value=initial.get("low", float(s.min())), key=key + "lo"
+            ),
+            high=b.number_input(
+                "Through", value=initial.get("high", float(s.max())), key=key + "hi"
+            ),
         )
     elif op == "Dates":
         a, b = st.columns(2)
@@ -30,18 +51,14 @@ def condition(df, key, fixed=None):
             low=str(
                 a.date_input(
                     "From",
-                    s.min().date(),
-                    min_value=s.min().date(),
-                    max_value=s.max().date(),
+                    initial.get("low", s.min().date()),
                     key=key + "from",
                 )
             ),
             high=str(
                 b.date_input(
                     "Through",
-                    s.max().date(),
-                    min_value=s.min().date(),
-                    max_value=s.max().date(),
+                    initial.get("high", s.max().date()),
                     key=key + "to",
                 )
             ),
@@ -51,18 +68,29 @@ def condition(df, key, fixed=None):
             "Values",
             s.dropna().astype(str).drop_duplicates().head(500).tolist(),
             accept_new_options=True,
+            default=initial.get("values", []),
             key=key + "values",
             help="First 500 distinct values shown. Type to add others.",
         )
     elif op not in ("Missing", "Present"):
-        spec["value"] = st.text_input("Match text", key=key + "value")
+        spec["value"] = st.text_input(
+            "Match text", initial.get("value", ""), key=key + "value"
+        )
     return spec
 
 
-def filters(df, key):
+def filters(df, key, initial=None):
+    initial = initial or []
     with st.expander("Filters"):
-        count = st.number_input("Number of conditions", 0, 5, key=key + "count")
-        return [condition(df, key + str(i)) for i in range(count)]
+        count = st.number_input(
+            "Number of conditions", 0, 5, len(initial), key=key + "count"
+        )
+        return [
+            condition(
+                df, key + str(i), initial=initial[i] if i < len(initial) else None
+            )
+            for i in range(count)
+        ]
 
 
 def edit_options(action, c):
@@ -129,7 +157,7 @@ def preview(p, d, op):
         b.caption("After")
         b.dataframe(display(new.loc[positions.intersection(new.index)]))
         if st.button("Confirm and apply", type="primary"):
-            commit(d, op, new)
+            commit(d, op, new, p)
             p.touch(f"{op['action']} · {d.name}")
             del st.session_state.pending
             done("Working copy updated")

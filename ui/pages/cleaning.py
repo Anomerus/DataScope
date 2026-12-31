@@ -167,8 +167,8 @@ def render(p, d):
         f"{q['nulls'].sum():,} missing values   ·   {q['duplicates'].sum():,} duplicate rows   ·   {d.cursor} applied steps"
     )
     for col, name, delta, shortcut in [
-        (b, "Undo", -1, "Ctrl+Alt+Z"),
-        (c, "Redo", 1, "Ctrl+Alt+Y"),
+        (b, "Undo", -1, "Ctrl+Z"),
+        (c, "Redo", 1, "Ctrl+Y"),
     ]:
         pos = d.cursor + delta
         if col.button(
@@ -179,7 +179,7 @@ def render(p, d):
             width="stretch",
         ):
             with st.spinner("Rebuilding working copy…"):
-                seek(d, pos)
+                seek(d, pos, p)
             p.touch(f"{name} · {d.name}")
             done(name + " complete")
     left, right = st.columns([2, 1])

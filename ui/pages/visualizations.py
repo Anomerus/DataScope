@@ -6,12 +6,13 @@ from analytics.quality import profile
 from core.dataset_manager import uid
 from ui.components import done
 from ui.controls import filters
+from ui.theme import styled
 from visualization.charts import PALETTES, RAW, TYPES, chart, recommend
 
 
 def show(fig, key):
     st.plotly_chart(
-        fig,
+        styled(fig),
         key=key,
         theme=None,
         config={

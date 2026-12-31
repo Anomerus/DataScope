@@ -160,6 +160,15 @@ def transform(df, op, original):
             for col in cols[1:]:
                 new = new.str.cat(f[col].astype("string"), sep=op["sep"])
         elif action == "Date component":
+            if op["part"] not in (
+                "year",
+                "month",
+                "day",
+                "quarter",
+                "dayofweek",
+                "hour",
+            ):
+                raise ValueError("Unknown date component.")
             new = getattr(f[c].dt, op["part"])
         else:
             other = (

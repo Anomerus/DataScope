@@ -6,6 +6,7 @@ from analytics.quality import profile
 from core.filtering import filter_rows
 from ui.components import display, done
 from ui.controls import filters
+from ui.theme import styled
 from visualization.dashboard import create, widget_value
 
 
@@ -142,7 +143,7 @@ def render(p, d):
             try:
                 value = widget_value(df, w)
                 if w["type"] == "Chart":
-                    st.plotly_chart(value, theme=None, key="fig" + wid)
+                    st.plotly_chart(styled(value), theme=None, key="fig" + wid)
                 elif w["type"] == "KPI":
                     st.metric(
                         w["title"],

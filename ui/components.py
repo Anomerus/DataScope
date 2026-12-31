@@ -33,6 +33,12 @@ def error(e):
     message = (
         str(e)[:320]
         if isinstance(e, (ValueError, KeyError, TypeError))
+        else "Access denied. Close the file in other apps and check folder permissions."
+        if isinstance(e, PermissionError)
+        else "The file is unavailable. Check that it still exists and try again."
+        if isinstance(e, FileNotFoundError)
+        else "There is not enough memory. Close other projects or try a smaller dataset."
+        if isinstance(e, MemoryError)
         else "Could not complete this action. Check the file, options and available disk space."
     )
     st.error(message.replace("[", r"\[").replace("<", "&lt;"))

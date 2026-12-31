@@ -8,6 +8,7 @@ import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.parse import urlparse
 from urllib.request import urlopen
 from zipfile import ZipFile
@@ -22,7 +23,9 @@ def desktop_server(home, proc):
     # opened the project library. Starting the HTTP server alone cannot do this.
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline and proc.poll() is None:
-        if (home / "library.sqlite3").is_file():
+        if (home / "launcher.log").exists() and "Desktop ready" in (
+            home / "launcher.log"
+        ).read_text(errors="ignore"):
             break
         time.sleep(0.5)
     else:
@@ -49,13 +52,19 @@ def desktop_server(home, proc):
     return f"http://127.0.0.1:{match[1]}/"
 
 
+def check_isolation(address):
+    for path in ("/", "/_stcore/health", "/_stcore/stream", "/media/test"):
+        try:
+            with urlopen(f"http://127.0.0.1:{address.port}{path}", timeout=5):
+                raise AssertionError(
+                    "Desktop endpoint accepted a request without a session"
+                )
+        except HTTPError as exc:
+            assert exc.code == 403
+    print("Verified that external clients cannot open the workspace.", flush=True)
+
+
 def workspace_page(pw, home, proc, endpoint):
-    if endpoint is None:
-        url = desktop_server(home, proc)
-        browser = pw.chromium.launch(channel="chrome", headless=True)
-        page = browser.new_page()
-        page.goto(url)
-        return page
     wait_for_view(home, proc, endpoint)
     browser = pw.chromium.connect_over_cdp(endpoint, artifacts_dir=home / "downloads")
     context = browser.contexts[0]
@@ -111,7 +120,7 @@ def verify_app(root, home):
         env.pop(key, None)
     print("Launching", executable, flush=True)
     endpoint = None
-    if os.environ.get("DATASCOPE_TEST_CLIENT") != "chrome":
+    if os.environ.get("DATASCOPE_TEST_CLIENT") != "native":
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -121,53 +130,74 @@ def verify_app(root, home):
         )
     with subprocess.Popen([executable], cwd=home, env=env) as proc:
         try:
-            with sync_playwright() as pw:
-                page = workspace_page(pw, home, proc, endpoint)
-                page.set_default_timeout(60000)
-                page.on("pageerror", lambda e: print(e))
-                page.on(
-                    "response",
-                    lambda r: print(r.status, r.url) if r.status >= 400 else None,
-                )
-                page.wait_for_url("http://127.0.0.1:*/**")
-                address = urlparse(page.url)
-                assert address.hostname == "127.0.0.1" and address.port
-                print("Connected to the packaged workspace.", flush=True)
+            if endpoint is None:
+                address = urlparse(desktop_server(home, proc))
+            else:
+                with sync_playwright() as pw:
+                    page = workspace_page(pw, home, proc, endpoint)
+                    page.set_default_timeout(60000)
+                    page.on("pageerror", lambda e: print(e))
+                    page.on(
+                        "response",
+                        lambda r: print(r.status, r.url) if r.status >= 400 else None,
+                    )
+                    page.wait_for_url("http://127.0.0.1:*/**")
+                    address = urlparse(page.url)
+                    assert address.hostname == "127.0.0.1" and address.port
+                    print("Connected to the packaged workspace.", flush=True)
 
-                def label(text):
-                    return page.get_by_text(text, exact=True).first
+                    def label(text):
+                        return page.get_by_text(text, exact=True).first
 
-                label("Dataset preview").wait_for()
-                page.locator('.crumb[data-project-state="clean"]').wait_for()
-                assert (
-                    subprocess.run(
-                        [executable], cwd=home, env=env, timeout=10
-                    ).returncode
-                    == 0
-                )
-                assert len(page.context.pages) == 1 and proc.poll() is None
-                label("Visualizations").click()
-                label("Save chart").wait_for()
-                label("Import data").click()
-                page.locator("input[type=file]").first.set_input_files(
-                    Path(__file__).resolve().parents[1] / "sample_data/contacts.json"
-                )
-                label("Import dataset").click()
-                label("Imported contacts.json · 3 rows").wait_for()
-                page.locator('.crumb[data-project-state="unsaved"]').wait_for()
-                label("Save").click()
-                label("Save as new project").click()
-                page.get_by_text("Saved locally", exact=False).first.wait_for()
-                label("Reports").click()
-                label("Generate export").click()
-                with page.expect_download() as downloaded:
-                    label("Download PDF").click()
-                assert downloaded.value.path().read_bytes().startswith(b"%PDF")
-                page.reload()
-                label("Imported contacts.json · 3 rows").wait_for()
-                assert not page.locator('[data-testid="stException"]').count()
-                page.locator('.crumb[data-project-state="clean"]').wait_for()
-                print("Verified the desktop workspace and saved project.", flush=True)
+                    label("Dataset preview").wait_for()
+                    page.locator('.crumb[data-project-state="clean"]').wait_for()
+                    assert (
+                        subprocess.run(
+                            [executable], cwd=home, env=env, timeout=10
+                        ).returncode
+                        == 0
+                    )
+                    assert len(page.context.pages) == 1 and proc.poll() is None
+                    if os.environ.get("DATASCOPE_EXTENDED_TEST"):
+                        from desktop_checks import exercise
+
+                        exercise(page)
+                    label("Visualizations").click()
+                    label("Save chart").wait_for()
+                    label("Import data").click()
+                    page.locator("input[type=file]").first.set_input_files(
+                        Path(__file__).resolve().parents[1]
+                        / "sample_data/contacts.json"
+                    )
+                    label("Import dataset").click()
+                    label("Imported contacts.json · 3 rows").wait_for()
+                    page.locator('.crumb[data-project-state="unsaved"]').wait_for()
+                    label("Save").click()
+                    label("Save as new project").click()
+                    page.get_by_text("Saved locally", exact=False).first.wait_for()
+                    if os.environ.get("DATASCOPE_EXTENDED_TEST"):
+                        from desktop_checks import check_history
+
+                        check_history(page)
+                    label("Reports").click()
+                    label("Generate export").click()
+                    with page.expect_download() as downloaded:
+                        label("Download PDF").click()
+                    assert downloaded.value.path().read_bytes().startswith(b"%PDF")
+                    page.reload()
+                    label("Imported contacts.json · 3 rows").wait_for()
+                    assert not page.locator('[data-testid="stException"]').count()
+                    page.locator('.crumb[data-project-state="clean"]').wait_for()
+                    print(
+                        "Verified the desktop workspace and saved project.", flush=True
+                    )
+                    check_isolation(address)
+                    if os.environ.get("DATASCOPE_EXTENDED_TEST"):
+                        from desktop_checks import verify_close_prompt
+
+                        verify_close_prompt(page, proc, home)
+            if endpoint is None:
+                check_isolation(address)
         except Exception:
             log = home / "launcher.log"
             if (home / "diagnostics.log").exists():
@@ -186,9 +216,7 @@ def verify_app(root, home):
         if not (home / "WebView2/EBWebView/lockfile").exists():
             break
         time.sleep(0.1)
-    print(
-        "Verified launch, charts, import, save, PDF, reload and shutdown.", flush=True
-    )
+    print("Verified desktop launch and shutdown.", flush=True)
 
 
 def check_installer(temp):

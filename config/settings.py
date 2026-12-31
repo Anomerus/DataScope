@@ -12,7 +12,11 @@ HOME = Path(
 )
 
 
+VERSION = "1.2.0"
+
+
 class Preferences(BaseModel):
+    theme: Literal["Dark", "Light", "Windows"] = "Dark"
     startup: Literal["Last project", "Sample project", "Blank project"] = "Last project"
     page_size: int = Field(default=50, ge=10, le=500)
     decimals: int = Field(default=2, ge=0, le=8)

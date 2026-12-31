@@ -5,6 +5,8 @@ import streamlit as st
 from analytics.quality import profile, size
 from ui.components import display, metric
 from ui.navigation import go as navigate
+from ui.pages.explorer import open_view
+from ui.theme import light
 
 COLORS = {
     "Numeric": "#6c8cff",
@@ -57,7 +59,17 @@ def render(p, d):
         strict=True,
     ):
         with col:
-            metric(*args)
+            if args[0] in ("Missing values", "Duplicate rows"):
+                with st.container(key="drill" + args[2]):
+                    metric(*args)
+                    if st.button(
+                        "Inspect " + args[0].lower(),
+                        width="stretch",
+                        help="Show affected rows in Data Explorer",
+                    ):
+                        open_view(d, {"scope": args[0]})
+            else:
+                metric(*args)
     left, right = st.columns([1, 1.35])
     with left, st.container(border=True, key="paneltypes"):
         st.subheader("Data types")
@@ -70,7 +82,7 @@ def render(p, d):
                 textinfo="none",
                 marker=dict(
                     colors=[COLORS[k] for k in counts.index],
-                    line=dict(color="#181c23", width=3),
+                    line=dict(color="#ffffff" if light() else "#181c23", width=3),
                 ),
             )
         )
@@ -82,7 +94,7 @@ def render(p, d):
             annotations=[
                 dict(
                     text=f"<b>{len(df.columns)}</b><br><span style='font-size:12px;color:#929baa'>Columns</span>",
-                    font=dict(size=25, color="#f1f3f7"),
+                    font=dict(size=25, color="#172339" if light() else "#f1f3f7"),
                     showarrow=False,
                     x=0.5,
                     y=0.5,
@@ -120,11 +132,11 @@ def render(p, d):
                 margin=dict(t=4, l=0, b=25, r=45),
                 plot_bgcolor="rgba(0,0,0,0)",
                 paper_bgcolor="rgba(0,0,0,0)",
-                font_color="#bcc6d8",
+                font_color="#334867" if light() else "#bcc6d8",
                 xaxis=dict(
                     range=[0, top.max() * 1.14],
                     ticksuffix="%",
-                    gridcolor="#282e38",
+                    gridcolor="#e1e7f2" if light() else "#282e38",
                     zeroline=False,
                 ),
                 yaxis=dict(type="category", automargin=True),

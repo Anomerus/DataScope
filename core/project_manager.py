@@ -3,6 +3,7 @@ import sqlite3
 
 import pyarrow as pa
 
+from cleaning.history import seek
 from core.dataset_manager import Dataset, Project, uid
 from core.validator import validate
 from database.db import connection, store
@@ -63,6 +64,17 @@ def save(p, name=None, copy=False, remember=True):
         with connection() as db:
             db.execute("BEGIN IMMEDIATE")
             if version:
+                # Original tables never change. A manifest and its replay cursor
+                # restore each revision without copying large BLOBs on autosave.
+                db.execute(
+                    """INSERT INTO snapshots(project,version,name,manifest)
+                    SELECT id,version,name,manifest FROM projects WHERE id=? AND version=?""",
+                    (key, version),
+                )
+                db.execute(
+                    "DELETE FROM snapshots WHERE project=? AND version<=?",
+                    (key, version - 5),
+                )
                 query = "UPDATE projects SET name=?,version=version+1,manifest=?,touched=CURRENT_TIMESTAMP WHERE id=? AND version=?"
                 if not db.execute(query, (title, body, key, version)).rowcount:
                     raise ValueError(
@@ -104,10 +116,15 @@ def save(p, name=None, copy=False, remember=True):
     return key
 
 
-def load(key):
+def load(key, snapshot=None):
     with connection() as db:
         db.execute("BEGIN")
-        row = db.execute("SELECT * FROM projects WHERE id=?", (key,)).fetchone()
+        if snapshot is None:
+            row = db.execute("SELECT * FROM projects WHERE id=?", (key,)).fetchone()
+        else:
+            row = db.execute(
+                "SELECT * FROM snapshots WHERE project=? AND version=?", (key, snapshot)
+            ).fetchone()
         if not row:
             raise ValueError("Project unavailable. Check Project History.")
         data = json.loads(row["manifest"])
@@ -115,9 +132,13 @@ def load(key):
             raise ValueError("This project requires another DataScope version.")
         datasets = data.pop("datasets")
         p = Project(id=key, name=row["name"], version=row["version"], **data)
+        if snapshot is not None:
+            p.id, p.version, p.dirty = uid(), 0, True
+            p.name = f"{p.name[:75]} · restored v{snapshot}"
         for meta in datasets:
             blob = db.execute(
-                "SELECT * FROM frames WHERE project=? AND dataset=?", (key, meta["id"])
+                "SELECT revision,original,CASE WHEN ? THEN working END AS working FROM frames WHERE project=? AND dataset=?",
+                (snapshot is None, key, meta["id"]),
             ).fetchone()
             expected = meta.pop("types")
             if not blob:
@@ -125,7 +146,9 @@ def load(key):
             d = Dataset(
                 original=unpack(blob["original"]), revision=blob["revision"], **meta
             )
-            if blob["working"] is not None:
+            if snapshot is not None:
+                seek(d, d.cursor)
+            elif blob["working"] is not None:
                 d.frame = unpack(blob["working"])
             if list(d.frame) != list(expected) or not 0 <= d.cursor <= len(
                 d.operations

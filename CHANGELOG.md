@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0
+
+- Desktop-only workspace with per-launch access checks, remembered window placement and Save, Discard or Cancel on close.
+- Light, dark and Windows appearance, a compact sidebar and quick actions with Ctrl+K.
+- Inspect missing values and duplicate rows from Overview. Save Explorer views and export matching or selected rows.
+- Search, sort and filter projects. Recover the previous five saves and transfer projects in .datascope files.
+- Keep saved chart, analysis, dashboard and view references aligned with column renames, undo and redo.
+- Check for newer releases manually in Settings.
+
 ## 1.1.0
 
 - DataScope now opens in a resizable Windows desktop window with an embedded WebView2 workspace.

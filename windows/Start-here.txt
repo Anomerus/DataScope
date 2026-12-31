@@ -1,9 +1,10 @@
-DataScope 1.1.0 | Windows 11 x64
+DataScope 1.2.0 | Windows 11 x64
 
 Extract the entire portable ZIP before starting DataScope.exe. Keep all DLLs,
 app and runtime beside DataScope.exe. No Python installation, administrator rights or account needed.
 
-DataScope opens in its own desktop window. Save your project before closing it.
+DataScope runs only in its desktop window. Press Ctrl+K for quick actions,
+Ctrl+O to import data or Ctrl+S to save. Choose a theme in Settings.
 Closing the window also shuts down the local server. Opening DataScope a second
 time brings the existing window forward.
 
@@ -13,6 +14,11 @@ before opening DataScope.
 
 The first launch opens a synthetic dataset. Choose Project History > New project
 for an empty workspace. Each new project needs one manual save before autosave.
+
+Click a missing-value or duplicate count to inspect rows. Use Saved views to
+remember filters. Project History can restore one of the last five saves as
+a separate copy or transfer a project using a .datascope file. Only import
+trusted files. Portable projects contain original data.
 
 Projects and preferences are stored in %LOCALAPPDATA%\DataScope and survive
 uninstall. Close DataScope before copying this folder to make a backup.

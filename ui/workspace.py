@@ -19,6 +19,7 @@ from ui.pages import (
     settings,
     visualizations,
 )
+from ui.theme import apply_theme, resolve
 
 VIEWS = {
     "Reports": reports,
@@ -49,6 +50,27 @@ def run():
             error(e)
             s.project = Project()
     p = s.project
+    if s.get("page") != "Project History":
+        s.pop("bundle", None)
+    if s.get("page") != "Reports":
+        s.pop("output", None)
+    if s.get("page") not in ("Data Explorer", "Data Cleaning"):
+        s.pop("pending", None)
+    if st.config.get_option("theme.base") != resolve(s.prefs.theme).lower():
+        apply_theme(s.prefs.theme)
+        st.rerun()
+    if s.get("active_dataset") != p.active:
+        s.pop("output", None)
+        s.pop("pending", None)
+        for dataset in p.datasets.values():
+            if dataset.id != p.active:
+                dataset.cache.clear()
+        s.active_dataset = p.active
+    cmd = s.pop("command", None)
+    if cmd == "Save as a copy":
+        history.save_dialog(p)
+    elif cmd == "New project":
+        (history.confirm if p.dirty else history.open_project)("blank")
     sidebar()
     if p.dirty and p.version and s.prefs.autosave:
         try:
@@ -58,7 +80,7 @@ def run():
             error(e)
     a, b, savecol, c = st.columns([4, 2, 1.3, 1.2], vertical_alignment="center")
     a.html(
-        f'<div class="crumb" data-project-state="{"unsaved" if p.dirty else "clean"}"><span>Projects</span> &nbsp; / &nbsp; {escape(p.name)}</div>'
+        f'<div class="crumb" data-theme="{resolve(s.prefs.theme)}" data-saves="{s.get("saves", 0)}" data-project-state="{"unsaved" if p.dirty else "clean"}"><span>Projects</span> &nbsp; / &nbsp; {escape(p.name)}</div>'
     )
     b.caption(
         "●  Unsaved changes"
@@ -68,14 +90,24 @@ def run():
         else "✓  Saved locally"
     )
     with savecol.container(horizontal=True, gap="xxsmall", vertical_alignment="center"):
-        if st.button(
-            "Save", icon=":material/save:", type="tertiary", shortcut="Ctrl+Alt+S"
+        if (
+            st.button(
+                "Save",
+                icon=":material/save:",
+                type="tertiary",
+                shortcut="Ctrl+S",
+                key="saveproject",
+                help="Save project · Ctrl+S",
+            )
+            or cmd == "Save project"
         ):
             if not p.version:
                 history.save_dialog(p)
             else:
                 with st.spinner("Saving…"):
                     save(p)
+                s.saves = s.get("saves", 0) + 1
+                s.notice = "Project saved"
                 st.rerun()
     if p.current:
         with st.sidebar.popover(
@@ -110,15 +142,25 @@ def run():
             p.active = active
             p.dirty = True
             st.rerun()
-    if c.button(
-        "Import data",
-        type="primary",
-        icon=":material/add:",
-        width="stretch",
-        shortcut="Ctrl+Shift+O",
+    if (
+        c.button(
+            "Import data",
+            type="primary",
+            icon=":material/add:",
+            width="stretch",
+            shortcut="Ctrl+O",
+            help="Import a file · Ctrl+O",
+        )
+        or cmd == "Import data"
     ):
         upload(p)
     if s.page in VIEWS and (p.current or s.page in ("Settings", "Project History")):
         VIEWS[s.page].render(p, p.current)
     else:
-        st.info("Import a dataset or try the sample from Import data.")
+        with st.container(border=True):
+            st.subheader("Start with a dataset")
+            st.caption(
+                "Import CSV, Excel, JSON or Parquet with Ctrl+O, or explore the built-in retail sample."
+            )
+            if st.button("Open project library", icon=":material/folder_open:"):
+                go("Project History")

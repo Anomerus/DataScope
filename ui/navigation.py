@@ -22,6 +22,19 @@ def go(page):
     st.rerun()
 
 
+@st.dialog("Quick actions", icon=":material/bolt:")
+def commands():
+    options = ["Import data", "Save project", "Save as a copy", "New project", *PAGES]
+    choice = st.selectbox(
+        "Find a command or page", options, index=None, placeholder="Type to search…"
+    )
+    if st.button("Run", type="primary", disabled=choice is None):
+        if choice in PAGES:
+            go(choice)
+        st.session_state.command = choice
+        st.rerun()
+
+
 def sidebar():
     state = st.session_state
     state.setdefault("page", "Overview")
@@ -30,28 +43,30 @@ def sidebar():
         st.html(
             f'<div class="brand"><img width="35" alt="" src="data:image/svg+xml;base64,{logo}">DataScope</div>'
         )
-        query = st.text_input(
-            "Find a page",
-            placeholder="Search navigation",
-            icon=":material/search:",
-            label_visibility="collapsed",
-        )
+        if st.button(
+            "Quick actions",
+            icon=":material/bolt:",
+            shortcut="Ctrl+K",
+            width="stretch",
+            key="commands",
+            help="Search actions and pages · Ctrl+K",
+        ):
+            commands()
         with st.container(gap="xxsmall"):
             for i, (name, icon) in enumerate(PAGES.items()):
-                if i in (0, 5, 7) and not query:
+                if i in (0, 5, 7):
                     st.html(
                         '<div class="group">'
                         + {0: "WORKSPACE", 5: "PUBLISH", 7: "MANAGE"}[i]
                         + "</div>"
                     )
-                if query.casefold() in name.casefold():
-                    key = "navactive" if state.page == name else "nav"
-                    if st.button(
-                        name,
-                        key=key + str(i),
-                        icon=f":material/{icon}:",
-                        width="stretch",
-                    ):
-                        go(name)
+                key = "navactive" if state.page == name else "nav"
+                if st.button(
+                    name,
+                    key=key + str(i),
+                    icon=f":material/{icon}:",
+                    width="stretch",
+                ):
+                    go(name)
         st.divider()
         st.html('<div class="local"><span class="dot"></span> Local workspace</div>')

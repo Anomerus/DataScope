@@ -3,7 +3,9 @@ from streamlit.testing.v1 import AppTest
 
 def test_navigation(tmp_path, monkeypatch):
     monkeypatch.setenv("DATASCOPE_HOME", str(tmp_path))
-    app = AppTest.from_file("../app.py", default_timeout=30).run()
+    app = AppTest.from_string(
+        "from app import desktop_workspace; desktop_workspace()", default_timeout=30
+    ).run()
     assert not app.exception and not app.error
     app.button(key="nav8").click().run()
     assert app.session_state.page == "Settings" and not app.exception and not app.error

@@ -21,6 +21,10 @@ def connection():
             project TEXT REFERENCES projects(id) ON DELETE CASCADE,
             dataset TEXT, revision TEXT, original BLOB NOT NULL, working BLOB,
             PRIMARY KEY(project,dataset));
+        CREATE TABLE IF NOT EXISTS snapshots(
+            project TEXT REFERENCES projects(id) ON DELETE CASCADE,
+            version INTEGER NOT NULL, name TEXT NOT NULL, manifest TEXT NOT NULL,
+            created TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(project,version));
         CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
         with db:
@@ -46,6 +50,14 @@ def recent():
     with connection() as db:
         return db.execute(
             "SELECT id,name,favorite,touched,version FROM projects ORDER BY favorite DESC,touched DESC,rowid DESC"
+        ).fetchall()
+
+
+def snapshots(key):
+    with connection() as db:
+        return db.execute(
+            "SELECT version,created FROM snapshots WHERE project=? ORDER BY version DESC",
+            (key,),
         ).fetchall()
 
 

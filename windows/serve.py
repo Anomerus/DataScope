@@ -23,26 +23,44 @@ def watch_launcher():
 
 
 if __name__ == "__main__":
-    # Initialize the native numerical libraries on the main thread.
+    if len(sys.argv) != 2 or sys.stdin.isatty():
+        raise SystemExit("Use the DataScope desktop launcher.")
+    secret = sys.stdin.readline(66).strip()
+    if len(secret) != 64 or not secret.isalnum():
+        raise SystemExit("Missing desktop session.")
+    port = int(sys.argv[1])
+    threading.Thread(target=watch_launcher, daemon=True).start()
+    sys.path.insert(0, os.getcwd())
+
     import numpy  # noqa: F401
     import pyarrow  # noqa: F401
     import scipy.stats  # noqa: F401
+    import streamlit as st
+    import uvicorn
+    from starlette.middleware import Middleware
 
-    threading.Thread(target=watch_launcher, daemon=True).start()
-    from streamlit.web.cli import main
+    from app import desktop_workspace
+    from core.desktop import DesktopSession
+    from database.db import pref
+    from ui.theme import apply_theme
 
-    sys.argv = [
-        "streamlit",
-        "run",
-        "app.py",
-        "--global.developmentMode=false",
-        "--server.headless=true",
-        "--server.address=127.0.0.1",
-        "--browser.serverAddress=127.0.0.1",
-        "--browser.gatherUsageStats=false",
-        "--server.fileWatcherType=none",
-        "--server.enableCORS=true",
-        "--server.enableXsrfProtection=true",
-        "--server.port=" + str(int(sys.argv[1])),
-    ]
-    main()
+    # The embedded runtime lives outside site-packages. Serve the bundled UI
+    # assets even when Streamlit infers a development checkout from this path.
+    st.config.set_option("global.developmentMode", False)
+    st.config.set_option("server.address", "127.0.0.1")
+    st.config.set_option("server.port", port)
+    st.config.set_option("server.headless", True)
+    st.config.set_option("browser.gatherUsageStats", False)
+    apply_theme(pref("prefs", {}).get("theme", "Dark"))
+    app = st.App(
+        desktop_workspace,
+        middleware=[Middleware(DesktopSession, secret=secret, port=port)],
+    )
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=port,
+        proxy_headers=False,
+        access_log=False,
+        log_level="warning",
+    )

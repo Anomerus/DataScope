@@ -15,7 +15,7 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("DataScope")]
 [assembly: AssemblyProduct("DataScope")]
 [assembly: AssemblyCompany("DataScope contributors")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 internal static class Launcher
 {
@@ -26,6 +26,15 @@ internal static class Launcher
                      "DataScope"), "launcher.log");
     static Process server;
     static string url;
+    static readonly string Secret = NewSession();
+
+    static string NewSession()
+    {
+        var bytes = new byte[32];
+        using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create())
+            rng.GetBytes(bytes);
+        return BitConverter.ToString(bytes).Replace("-", "");
+    }
 
     private static void Log(string message)
     {
@@ -61,6 +70,8 @@ internal static class Launcher
             RedirectStandardError = true
         };
         server = Process.Start(start);
+        server.StandardInput.WriteLine(Secret);
+        server.StandardInput.Flush();
         server.ErrorDataReceived += (sender, e) => Log(e.Data);
         server.OutputDataReceived += (sender, e) => { };
         server.BeginErrorReadLine();
@@ -72,6 +83,7 @@ internal static class Launcher
         try {
             var request = WebRequest.CreateHttp(url + "_stcore/health");
             request.Proxy = null;
+            request.Headers[HttpRequestHeader.Cookie] = "datascope_session=" + Secret;
             request.AllowAutoRedirect = false;
             request.Timeout = 500;
             using (var response = request.GetResponse())
@@ -112,6 +124,36 @@ internal static class Launcher
         };
         private bool loaded, closing, confirmed;
         private bool maximized;
+        private readonly string placement = Path.Combine(Path.GetDirectoryName(LogPath), "window.txt");
+
+        private void RestorePlacement()
+        {
+            try {
+                if (!File.Exists(placement)) return;
+                var parts = File.ReadAllText(placement).Split(',');
+                if (parts.Length != 5) return;
+                var bounds = new Rectangle(int.Parse(parts[0]), int.Parse(parts[1]),
+                    int.Parse(parts[2]), int.Parse(parts[3]));
+                var area = Screen.FromRectangle(bounds).WorkingArea;
+                if (!area.IntersectsWith(bounds)) return;
+                bounds.Width = Math.Min(area.Width, Math.Max(bounds.Width, MinimumSize.Width));
+                bounds.Height = Math.Min(area.Height, Math.Max(bounds.Height, MinimumSize.Height));
+                bounds.X = Math.Max(area.Left, Math.Min(area.Right-bounds.Width, bounds.X));
+                bounds.Y = Math.Max(area.Top, Math.Min(area.Bottom-bounds.Height, bounds.Y));
+                WindowState = FormWindowState.Normal;
+                StartPosition = FormStartPosition.Manual;
+                Bounds = bounds;
+                if (parts[4] == "1") WindowState = FormWindowState.Maximized;
+            } catch (Exception ex) { Log(ex.Message); }
+        }
+
+        private void SavePlacement()
+        {
+            try {
+                var r = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                File.WriteAllText(placement, String.Join(",", r.X, r.Y, r.Width, r.Height, maximized ? 1 : 0));
+            } catch (Exception ex) { Log(ex.Message); }
+        }
 
         public Workspace(EventWaitHandle reopenEvent)
         {
@@ -124,6 +166,8 @@ internal static class Launcher
             var area = Screen.FromPoint(Cursor.Position).WorkingArea;
             Size = new Size(Math.Min(area.Width - 40, 1500), Math.Min(area.Height - 40, 980));
             if (area.Width <= 1440 || area.Height <= 900) WindowState = FormWindowState.Maximized;
+            RestorePlacement();
+            maximized = WindowState == FormWindowState.Maximized;
             Controls.Add(view);
             Controls.Add(status);
             status.Paint += (sender,e) => {
@@ -135,7 +179,7 @@ internal static class Launcher
             timer.Tick += CheckServer;
             Shown += Start;
             FormClosing += ConfirmClose;
-            FormClosed += (s,e) => timer.Dispose();
+            FormClosed += (s,e) => { timer.Dispose(); SavePlacement(); };
             Resize += (s,e) => {
                 if (WindowState != FormWindowState.Minimized)
                     maximized = WindowState == FormWindowState.Maximized;
@@ -162,6 +206,11 @@ internal static class Launcher
                 await view.EnsureCoreWebView2Async(environment);
                 if (IsDisposed) return;
                 var core = view.CoreWebView2;
+                var session = core.CookieManager.CreateCookie("datascope_session", Secret, "127.0.0.1", "/");
+                session.IsHttpOnly = true;
+                session.SameSite = CoreWebView2CookieSameSiteKind.Lax;
+                core.CookieManager.AddOrUpdateCookie(session);
+                core.Settings.AreDevToolsEnabled = false;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.AreBrowserAcceleratorKeysEnabled = false;
                 core.Settings.AreDefaultContextMenusEnabled = false;
@@ -191,15 +240,17 @@ internal static class Launcher
                 core.NavigationCompleted += async (s,e) => {
                     if (e.IsSuccess && !loaded) {
                         // Keep the splash visible while Streamlit loads the initial project.
-                        for (int attempt=0; attempt<100 && !IsDisposed && !confirmed; attempt++) {
+                        bool ready = false;
+                        for (int attempt=0; attempt<200 && !IsDisposed && !confirmed; attempt++) {
                             try {
-                                if (await core.ExecuteScriptAsync("!!document.querySelector('.crumb, [data-testid=stException], [data-testid=stAlert]')") == "true")
-                                    break;
+                                ready = await core.ExecuteScriptAsync("!!document.querySelector('.crumb')") == "true";
+                                if (ready || await core.ExecuteScriptAsync("!!document.querySelector('[data-testid=stException], [data-testid=stAlert]')") == "true") break;
                             } catch (Exception ex) { Log(ex.Message); break; }
                             await Task.Delay(100);
                         }
                         if (IsDisposed || confirmed) return;
                         loaded = true;
+                        if (ready) Log("Desktop ready");
                         status.Hide();
                         view.Focus();
                     } else if (!e.IsSuccess && !loaded && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) {
@@ -237,9 +288,57 @@ internal static class Launcher
             view.Focus();
         }
 
+        private DialogResult AskToSave()
+        {
+            using (var dialog = new Form {
+                Text = "DataScope", StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog, ShowInTaskbar = false,
+                MaximizeBox = false, MinimizeBox = false, AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(18),
+                Font = new Font("Segoe UI", 10)
+            }) {
+                var stack = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+                stack.Controls.Add(new Label { AutoSize = true, Text = "Save your changes before closing DataScope?", Margin = new Padding(4,4,4,18) });
+                var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+                var save = new Button { Name = "ConfirmSave", Text = "Save", DialogResult = DialogResult.Yes, AutoSize = true };
+                var discard = new Button { Name = "ConfirmDiscard", Text = "Discard", DialogResult = DialogResult.No, AutoSize = true };
+                var cancel = new Button { Name = "ConfirmCancel", Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
+                row.Controls.AddRange(new Control[]{ save, discard, cancel });
+                stack.Controls.Add(row);
+                dialog.Controls.Add(stack);
+                dialog.AcceptButton = save;
+                dialog.CancelButton = cancel;
+                return dialog.ShowDialog(this);
+            }
+        }
+
+        private async Task<bool> SaveBeforeClosing()
+        {
+            // Only close after an explicit save has completed, including the first-name dialog.
+            var core = view.CoreWebView2;
+            var count = await core.ExecuteScriptAsync(
+                "(() => {const c=document.querySelector('.crumb'), b=document.querySelector('.st-key-saveproject button'); if (!c||!b||b.disabled||document.querySelector('[role=dialog]')) return -1; b.click();return Number(c.dataset.saves);})()");
+            int previous;
+            if (!Int32.TryParse(count, out previous) || previous < 0) return false;
+            // The name dialog disappears before Streamlit repaints the saved
+            // project header. Give that rerun time to acknowledge the save.
+            int idle = 0;
+            bool naming = false;
+            for (int i=0; i<600 && !IsDisposed && !confirmed; i++) {
+                await Task.Delay(200);
+                if (IsDisposed || confirmed) return false;
+                string state = await core.ExecuteScriptAsync(
+                    "(() => {const c=document.querySelector('.crumb');if (c && c.dataset.projectState==='clean' && Number(c.dataset.saves)>" + previous + ") return 1;if(document.querySelector('[role=dialog]'))return 2;return 0;})()");
+                if (state=="1") return true;
+                if (state=="2") { naming=true; idle=0; }
+                else if (++idle >= (naming ? 15 : 75)) return false;
+            }
+            return false;
+        }
+
         private async void ConfirmClose(object sender, FormClosingEventArgs e)
         {
-            if (confirmed || !loaded || e.CloseReason != CloseReason.UserClosing) return;
+            if (confirmed || !loaded || e.CloseReason == CloseReason.WindowsShutDown) return;
             e.Cancel = true;
             if (closing) return;
             closing = true;
@@ -251,12 +350,17 @@ internal static class Launcher
                     clean = await check == "true";
             } catch (Exception ex) { Log(ex.Message); }
             if (IsDisposed) return;
-            if (!clean && MessageBox.Show(this,
-                "This workspace may have unsaved changes. Close without saving?",
-                "DataScope", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2) != DialogResult.Yes) {
-                closing = false;
-                return;
+            if (!clean) {
+                var action = AskToSave();
+                if (action == DialogResult.Yes) {
+                    try { clean = await SaveBeforeClosing(); }
+                    catch (Exception ex) { Log(ex.Message); }
+                }
+                if (IsDisposed) return;
+                if (!clean && action != DialogResult.No) {
+                    closing = false;
+                    return;
+                }
             }
             confirmed = true;
             BeginInvoke(new Action(Close));

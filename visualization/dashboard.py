@@ -34,5 +34,7 @@ def widget_value(df, w):
         return pd.DataFrame({c: numeric(df[c]) for c in w["columns"]})
     if w["metric"] == "Rows":
         return len(df)
+    if w["metric"] not in ("Mean", "Median", "Sum", "Min", "Max"):
+        raise ValueError("Unknown measure.")
     s = df[w["column"]]
     return getattr(s, w["metric"].lower())()

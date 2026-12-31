@@ -2,19 +2,27 @@
 
 A local analytics workspace for Windows 11. Open a file, check its quality, preview edits, compare fields and turn the results into interactive charts or a report. DataScope opens in a dedicated, resizable Windows window. Python, the project library and all calculations run on your computer.
 
-## Download for Windows 11 x64
+## Windows 11 x64 · 1.2.0
 
-**[Download the installer](https://github.com/Anomerus/DataScope/releases/download/v1.1.0/DataScope-1.1.0-Windows-x64-Setup.exe)** · [Portable ZIP](https://github.com/Anomerus/DataScope/releases/download/v1.1.0/DataScope-1.1.0-Windows-x64-Portable.zip) · [Release notes and checksums](https://github.com/Anomerus/DataScope/releases/tag/v1.1.0)
+**[Download the Windows installer](https://github.com/Anomerus/DataScope/releases/download/v1.2.0/DataScope-1.2.0-Windows-x64-Setup.exe)** · [Portable ZIP](https://github.com/Anomerus/DataScope/releases/download/v1.2.0/DataScope-1.2.0-Windows-x64-Portable.zip) · [SHA-256 checksums](https://github.com/Anomerus/DataScope/releases/download/v1.2.0/SHA256SUMS.txt) · [Release notes](https://github.com/Anomerus/DataScope/releases/tag/v1.2.0)
 
 The installer includes Python and all Python packages. You can install offline without administrator rights. Start **DataScope** from the Start menu. For the portable edition, extract the entire ZIP and run **DataScope.exe** in the extracted folder.
 
-DataScope displays the workspace in its own window. Launch it again to bring that window forward. Closing the window stops the private local server. If you have unsaved changes, choose **No** in the close prompt to return to the workspace and save.
+DataScope displays the workspace in its own window. Launch it again to bring that window forward. Closing the window stops the private local server. When prompted, choose **Save**, **Discard** or **Cancel**. Window size and position are remembered.
 
 **Upgrading from 1.0.0?** Save your work, choose **Stop** in the old launcher and run the new installer. Your local projects and preferences stay in the same folder. Windows 11 normally includes the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). If the runtime is missing, install the Evergreen Runtime and reopen DataScope. For startup diagnostics check `%LOCALAPPDATA%\DataScope\launcher.log`.
 
 The installer and launcher are unsigned. Windows may show an unknown publisher warning. Compare your download with the release's `SHA256SUMS.txt` using PowerShell's `Get-FileHash`. To uninstall, use **Settings → Apps → Installed apps**. Your project library stays in place. The portable edition uses the same library.
 
 For PDF and Excel reports containing chart images, install Chrome or a compatible Chromium browser. Interactive HTML reports work offline without this extra renderer.
+
+## Working faster
+
+- Choose **Dark**, **Light**, or **Windows** under Settings. Choose **Check for updates** to check the latest stable GitHub release manually.
+- Click **Missing values** or **Duplicate rows** on Overview to inspect affected records. Duplicate rows exclude the first occurrence.
+- In Data Explorer, use **Saved views** to store search, filters, sorting and visible columns for the current dataset. Export all matching rows across pages or select rows on the current page and export those. Both CSV options respect visible column order.
+- In Project History, search by name, sort or show favorites. **Transfer a project** creates a .datascope file containing original data, operations, views, settings, charts and dashboards. Importing opens a new copy. Only open trusted files. Limits are 64 MiB per archive, 4 MiB of metadata and 256 MiB of expanded Parquet data.
+- **Recovery snapshots** keeps up to five previous saves in the same library. Restoring opens a separate copy. Deleting the project also deletes its snapshots. Keep independent backups for disk loss.
 
 ## Screenshots
 
@@ -37,13 +45,7 @@ py -3.12 -m venv .venv
 
 Double-click **Start DataScope.bat**. It builds the desktop shell using the Windows .NET Framework compiler and downloads a hash-checked WebView2 SDK from NuGet on first use. The installer above already includes the compiled shell.
 
-For browser-based development only, run the following command and open [127.0.0.1:8501](http://127.0.0.1:8501) or the port printed in the console.
-
-```powershell
-.\.venv\Scripts\python.exe -m streamlit run app.py
-```
-
-Save before closing. Press Ctrl+C in the console to stop the server. If the port is occupied, add `--server.port=8502`. Start in the repository root so Streamlit reads the local configuration.
+The launcher is the only supported entry point. It passes a per-launch secret over a private pipe to the UI service. Only the desktop view has the matching session cookie. The workspace rejects standalone clients. Exported HTML files contain report content and do not open the app.
 
 PDF and Excel reports containing charts require a locally installed Chrome or compatible Chromium executable for Kaleido. For a nonstandard installation, set `$env:BROWSER_PATH` to the executable before starting. HTML embeds Plotly and works offline without Kaleido. Reports without charts also work without that renderer.
 
@@ -63,9 +65,10 @@ PDF and Excel reports containing charts require a locally installed Chrome or co
 
 | Action | Keys |
 | --- | --- |
-| Import | Ctrl+Shift+O |
-| Save project | Ctrl+Alt+S |
-| Undo / redo in Data Cleaning | Ctrl+Alt+Z / Ctrl+Alt+Y |
+| Quick actions | Ctrl+K |
+| Import | Ctrl+O |
+| Save project | Ctrl+S |
+| Undo / redo in Data Cleaning | Ctrl+Z / Ctrl+Y |
 
 Your keyboard layout may reserve a key combination. Each action also has a visible button.
 
@@ -87,9 +90,9 @@ Correlations need three paired values and variation in both fields. Correlation 
 
 - The default configuration binds to the loopback address, disables Streamlit usage statistics and keeps CORS and XSRF protections enabled. Use this single-user application on a trusted local machine. Do not expose it through a network proxy or public tunnel.
 - Projects live in `%LOCALAPPDATA%\DataScope\library.sqlite3`. Set `DATASCOPE_HOME` before launch to choose a different directory. Diagnostics rotate in the same folder and record failure types and code locations. The library is unencrypted. Use operating system access controls and keep backups private.
-- To back up, stop the server and copy the entire storage directory. To restore, stop the server, keep the old directory as a backup and point `DATASCOPE_HOME` at the restored copy.
+- To back up, close DataScope and copy the entire storage directory. To restore, close DataScope, keep the old directory as a backup and point `DATASCOPE_HOME` at the restored copy.
 - Project format 1 uses a JSON manifest and compressed Arrow IPC tables inside SQLite transactions. It embeds the original **parsed table** and changed working copy. Moving the source file requires no relinking. Keep original files separately for workbook formatting, macros, formula definitions or unimported sheets.
-- Changes are replayed from the original table for undo and redo. An edit after undo replaces later steps. Restore original is itself undoable. Concurrent changes trigger a revision conflict. Use Save as to preserve a separate copy. Revision numbers prevent conflicting writes and do not provide a backup archive.
+- Changes are replayed from the original table for undo and redo. An edit after undo replaces later steps. Restore original is itself undoable. Concurrent changes trigger a revision conflict. Use Save as to preserve a separate copy. Snapshots share the original tables in the library and replay saved edits.
 - Imports never evaluate formulas or run user expressions. CSV and XLSX exports prefix formula-like text with an apostrophe. This changes those text values intentionally. Reports, especially interactive HTML and JSON, can include underlying chart data. Review before sharing.
 
 ## Architecture
@@ -124,7 +127,7 @@ Memory peaks can exceed the parsed size during decoding, preview, export and his
 
 JSON must be a flat array of records. Nested and binary columns require preprocessing. Header detection is a guess. Excel readers use cached results, so formula cells without a stored value may be blank. Automatic date interpretation can be ambiguous. Use explicit conversion formats for those fields. Text casing and numeric conversion can change identifiers.
 
-Renaming or removing columns used by a saved chart, analysis or dashboard can require rebuilding the affected configuration. The report preview limits itself to 25 blocks and 10 sample rows per table. PDF glyph coverage depends on local fonts. Use HTML for complex typography. The current theme is dark.
+Renaming updates linked fields automatically. Removing fields may require rebuilding linked charts, analyses, saved views or dashboards. The report preview limits itself to 25 blocks and 10 sample rows per table. PDF glyph coverage depends on local fonts. Use HTML for complex typography.
 
 ## Development and verification
 
@@ -135,10 +138,9 @@ Run these commands from the repository root after installing the requirements. P
 .\.venv\Scripts\python.exe -m pip install ruff playwright
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
-.\.venv\Scripts\python.exe tests/screenshots.py
 ```
 
-The optional browser check uses installed Google Chrome and port 18647. It blocks external page requests, exercises a project workflow in a temporary directory, and refreshes the screenshots with sample data. The Windows CI workflow runs the Python tests and lint checks.
+See the [desktop verification instructions](windows/README.md) to test packaged apps using a temporary project library.
 
 ## Windows packaging
 
@@ -146,9 +148,7 @@ The [packaging guide](windows/README.md) covers rebuilding and verifying the ins
 
 ## Roadmap
 
-- Add a light theme and broader keyboard navigation.
-- Extend schema-aware repair when dashboard fields are renamed.
-- Add chunked processing for larger files and portable project bundles.
+- Add chunked processing for larger files.
 - Expand report typography and accessibility testing.
 
 ## License
